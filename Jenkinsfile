@@ -13,14 +13,16 @@ pipeline {
         stage('Setup Python') {
             steps {
                 sh '''
-                python3 -m venv ${VENV}
+                rm -rf .uv ${VENV}
+                python3 -m venv .uv
+                .uv/bin/pip install uv
+                .uv/bin/uv venv --seed --python 3.12 ${VENV}
                 . ${VENV}/bin/activate
                 pip install --upgrade pip
                 pip install -r requirements.txt
                 '''
             }
         }
-
         stage('Static analysis') {
             steps {
                 sh '''

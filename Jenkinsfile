@@ -16,7 +16,7 @@ pipeline {
                 rm -rf .uv ${VENV}
                 python3 -m venv .uv
                 .uv/bin/pip install uv
-                .uv/bin/uv venv --seed --python 3.12 ${VENV}
+                .uv/bin/uv venv --seed --python 3.11 ${VENV}
                 . ${VENV}/bin/activate
                 pip install --upgrade pip
                 pip install -r requirements.txt

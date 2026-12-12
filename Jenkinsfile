@@ -1,0 +1,77 @@
+pipeline {
+    agent any
+
+    environment {
+        VENV = 'venv'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+
+        stage('Setup Python') {
+            steps {
+                sh '''
+                python3 -m venv ${VENV}
+                . ${VENV}/bin/activate
+                pip install --upgrade pip
+                pip install -r requirements.txt
+                '''
+            }
+        }
+
+        stage('Static analysis') {
+            steps {
+                sh '''
+                . ${VENV}/bin/activate
+                pip install pylint bandit
+                pylint app --exit-zero
+                bandit -r app -f json -o bandit-report.json || true
+                '''
+            }
+            post {
+                always { archiveArtifacts artifacts: 'bandit-report.json', allowEmptyArchive: true }
+            }
+        }
+
+        stage('Unit tests') {
+            steps {
+                sh '''
+                . ${VENV}/bin/activate
+                pip install pytest pytest-cov
+                pytest --cov=app --cov-report=xml
+                '''
+            }
+            post {
+                always { archiveArtifacts artifacts: 'coverage.xml', allowEmptyArchive: true }
+            }
+        }
+
+        stage('SonarQube analysis') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
+                    withSonarQubeEnv('MySonar') {
+                        sh "${scannerHome}/bin/sonar-scanner"
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'tar -czf microblog-package.tar.gz app microblog.py config.py requirements.txt migrations'
+                archiveArtifacts artifacts: 'microblog-package.tar.gz'
+            }
+        }
+    }
+}

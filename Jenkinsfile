@@ -76,4 +76,20 @@ pipeline {
             }
         }
     }
+        post {
+        success {
+            withCredentials([string(credentialsId: 'slack-webhook-url', variable: 'SLACK_URL')]) {
+                sh '''
+                curl -s -X POST -H 'Content-type: application/json' --data '{"text":"SUCCESS: '"$JOB_NAME"' #'"$BUILD_NUMBER"' - '"$BUILD_URL"'"}' "$SLACK_URL"
+                '''
+            }
+        }
+        failure {
+            withCredentials([string(credentialsId: 'slack-webhook-url', variable: 'SLACK_URL')]) {
+                sh '''
+                curl -s -X POST -H 'Content-type: application/json' --data '{"text":"FAILED: '"$JOB_NAME"' #'"$BUILD_NUMBER"' - '"$BUILD_URL"'"}' "$SLACK_URL"
+                '''
+            }
+        }
+    }
 }

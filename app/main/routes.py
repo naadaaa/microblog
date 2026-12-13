@@ -242,6 +242,3 @@ def notifications():
         'data': n.get_data(),
         'timestamp': n.timestamp
     } for n in notifications]
-
-def demo_smell():
-    unused = 42

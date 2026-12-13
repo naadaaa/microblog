@@ -138,7 +138,7 @@ class User(PaginatedAPIMixin, UserMixin, db.Model):
         return check_password_hash(self.password_hash, password)
 
     def avatar(self, size):
-        digest = md5(self.email.lower().encode('utf-8')).hexdigest()
+        digest = md5(self.email.lower().encode('utf-8')).hexdigest()  # NOSONAR - Gravatar requires MD5; used for avatar URLs only, not security
         return f'https://www.gravatar.com/avatar/{digest}?d=identicon&s={size}'
 
     def follow(self, user):
@@ -164,15 +164,15 @@ class User(PaginatedAPIMixin, UserMixin, db.Model):
         return db.session.scalar(query)
 
     def following_posts(self):
-        Author = so.aliased(User)
-        Follower = so.aliased(User)
+        author_alias = so.aliased(User)
+        follower_alias = so.aliased(User)
         return (
             sa.select(Post)
-            .join(Post.author.of_type(Author))
-            .join(Author.followers.of_type(Follower), isouter=True)
+            .join(Post.author.of_type(author_alias))
+            .join(author_alias.followers.of_type(follower_alias), isouter=True)
             .where(sa.or_(
-                Follower.id == self.id,
-                Author.id == self.id,
+                follower_alias.id == self.id,
+                author_alias.id == self.id,
             ))
             .group_by(Post)
             .order_by(Post.timestamp.desc())
@@ -186,11 +186,11 @@ class User(PaginatedAPIMixin, UserMixin, db.Model):
     @staticmethod
     def verify_reset_password_token(token):
         try:
-            id = jwt.decode(token, current_app.config['SECRET_KEY'],
+            user_id = jwt.decode(token, current_app.config['SECRET_KEY'],
                             algorithms=['HS256'])['reset_password']
         except Exception:
             return
-        return db.session.get(User, id)
+        return db.session.get(User, user_id)
 
     def unread_message_count(self):
         last_read_time = self.last_message_read_time or datetime(1900, 1, 1)

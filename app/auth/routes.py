@@ -10,22 +10,24 @@ from app.auth.forms import LoginForm, RegistrationForm, \
 from app.models import User
 from app.auth.email import send_password_reset_email
 
+MAIN_INDEX = 'main.index'
+AUTH_LOGIN = 'auth.login'
 
 @bp.route('/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
-        return redirect(url_for('main.index'))
+        return redirect(url_for('MAIN_INDEX'))
     form = LoginForm()
     if form.validate_on_submit():
         user = db.session.scalar(
             sa.select(User).where(User.username == form.username.data))
         if user is None or not user.check_password(form.password.data):
             flash(_('Invalid username or password'))
-            return redirect(url_for('auth.login'))
+            return redirect(url_for('AUTH_LOGIN'))
         login_user(user, remember=form.remember_me.data)
         next_page = request.args.get('next')
         if not next_page or urlsplit(next_page).netloc != '':
-            next_page = url_for('main.index')
+            next_page = url_for('MAIN_INDEX')
         return redirect(next_page)
     return render_template('auth/login.html', title=_('Sign In'), form=form)
 
@@ -33,13 +35,13 @@ def login():
 @bp.route('/logout')
 def logout():
     logout_user()
-    return redirect(url_for('main.index'))
+    return redirect(url_for('MAIN_INDEX'))
 
 
 @bp.route('/register', methods=['GET', 'POST'])
 def register():
     if current_user.is_authenticated:
-        return redirect(url_for('main.index'))
+        return redirect(url_for('MAIN_INDEX'))
     form = RegistrationForm()
     if form.validate_on_submit():
         user = User(username=form.username.data, email=form.email.data)
@@ -47,7 +49,7 @@ def register():
         db.session.add(user)
         db.session.commit()
         flash(_('Congratulations, you are now a registered user!'))
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('AUTH_LOGIN'))
     return render_template('auth/register.html', title=_('Register'),
                            form=form)
 
@@ -55,7 +57,7 @@ def register():
 @bp.route('/reset_password_request', methods=['GET', 'POST'])
 def reset_password_request():
     if current_user.is_authenticated:
-        return redirect(url_for('main.index'))
+        return redirect(url_for('MAIN_INDEX'))
     form = ResetPasswordRequestForm()
     if form.validate_on_submit():
         user = db.session.scalar(
@@ -64,7 +66,7 @@ def reset_password_request():
             send_password_reset_email(user)
         flash(
             _('Check your email for the instructions to reset your password'))
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('AUTH_LOGIN'))
     return render_template('auth/reset_password_request.html',
                            title=_('Reset Password'), form=form)
 
@@ -72,14 +74,14 @@ def reset_password_request():
 @bp.route('/reset_password/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     if current_user.is_authenticated:
-        return redirect(url_for('main.index'))
+        return redirect(url_for('MAIN_INDEX'))
     user = User.verify_reset_password_token(token)
     if not user:
-        return redirect(url_for('main.index'))
+        return redirect(url_for('MAIN_INDEX'))
     form = ResetPasswordForm()
     if form.validate_on_submit():
         user.set_password(form.password.data)
         db.session.commit()
         flash(_('Your password has been reset.'))
-        return redirect(url_for('auth.login'))
+        return redirect(url_for('AUTH_LOGIN'))
     return render_template('auth/reset_password.html', form=form)

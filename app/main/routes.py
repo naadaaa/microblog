@@ -1,20 +1,31 @@
+
 from datetime import datetime, timezone
-from flask import render_template, flash, redirect, url_for, request, g, \
+
+import sqlalchemy as sa
+import sentry_sdk
+from sqlalchemy.exc import IntegrityError
+
+from flask import (
+    render_template, flash, redirect, url_for, request, g,
     current_app
+)
 from flask_login import current_user, login_required
 from flask_babel import _, get_locale
-import sqlalchemy as sa
 from langdetect import detect, LangDetectException
+
 from app import db
-from app.main.forms import EditProfileForm, EmptyForm, PostForm, SearchForm, \
-    MessageForm
+from app.main.forms import (
+    EditProfileForm, EmptyForm, PostForm, SearchForm, MessageForm
+)
 from app.models import User, Post, Message, Notification
 from app.translate import translate
 from app.main import bp
 
+
 MAIN_INDEX = 'main.index'
 MAIN_EXPLORE = 'main.explore'
 MAIN_USER = 'main.user'
+
 
 @bp.before_app_request
 def before_request():
@@ -22,6 +33,7 @@ def before_request():
         current_user.last_seen = datetime.now(timezone.utc)
         db.session.commit()
         g.search_form = SearchForm()
+
     g.locale = str(get_locale())
 
 
@@ -30,28 +42,45 @@ def before_request():
 @login_required
 def index():
     form = PostForm()
+
     if form.validate_on_submit():
         try:
             language = detect(form.post.data)
         except LangDetectException:
             language = ''
-        post = Post(body=form.post.data, author=current_user,
-                    language=language)
+
+        post = Post(
+            body=form.post.data,
+            author=current_user,
+            language=language
+        )
         db.session.add(post)
         db.session.commit()
+
         flash(_('Your post is now live!'))
-        return redirect(url_for('MAIN_INDEX'))
+        return redirect(url_for(MAIN_INDEX))
+
     page = request.args.get('page', 1, type=int)
-    posts = db.paginate(current_user.following_posts(), page=page,
-                        per_page=current_app.config['POSTS_PER_PAGE'],
-                        error_out=False)
-    next_url = url_for('MAIN_INDEX', page=posts.next_num) \
+    posts = db.paginate(
+        current_user.following_posts(),
+        page=page,
+        per_page=current_app.config['POSTS_PER_PAGE'],
+        error_out=False
+    )
+
+    next_url = url_for(MAIN_INDEX, page=posts.next_num) \
         if posts.has_next else None
-    prev_url = url_for('MAIN_INDEX', page=posts.prev_num) \
+    prev_url = url_for(MAIN_INDEX, page=posts.prev_num) \
         if posts.has_prev else None
-    return render_template('index.html', title=_('Home'), form=form,
-                           posts=posts.items, next_url=next_url,
-                           prev_url=prev_url)
+
+    return render_template(
+        'index.html',
+        title=_('Home'),
+        form=form,
+        posts=posts.items,
+        next_url=next_url,
+        prev_url=prev_url
+    )
 
 
 @bp.route('/explore')
@@ -59,144 +88,243 @@ def index():
 def explore():
     page = request.args.get('page', 1, type=int)
     query = sa.select(Post).order_by(Post.timestamp.desc())
-    posts = db.paginate(query, page=page,
-                        per_page=current_app.config['POSTS_PER_PAGE'],
-                        error_out=False)
-    next_url = url_for('MAIN_EXPLORE', page=posts.next_num) \
+
+    posts = db.paginate(
+        query,
+        page=page,
+        per_page=current_app.config['POSTS_PER_PAGE'],
+        error_out=False
+    )
+
+    next_url = url_for(MAIN_EXPLORE, page=posts.next_num) \
         if posts.has_next else None
-    prev_url = url_for('MAIN_EXPLORE', page=posts.prev_num) \
+    prev_url = url_for(MAIN_EXPLORE, page=posts.prev_num) \
         if posts.has_prev else None
-    return render_template('index.html', title=_('Explore'),
-                           posts=posts.items, next_url=next_url,
-                           prev_url=prev_url)
+
+    return render_template(
+        'index.html',
+        title=_('Explore'),
+        posts=posts.items,
+        next_url=next_url,
+        prev_url=prev_url
+    )
 
 
 @bp.route('/user/<username>')
 @login_required
 def user(username):
-    user = db.first_or_404(sa.select(User).where(User.username == username))
+    user = db.first_or_404(
+        sa.select(User).where(User.username == username)
+    )
+
     page = request.args.get('page', 1, type=int)
     query = user.posts.select().order_by(Post.timestamp.desc())
-    posts = db.paginate(query, page=page,
-                        per_page=current_app.config['POSTS_PER_PAGE'],
-                        error_out=False)
-    next_url = url_for('MAIN_USER', username=user.username,
-                       page=posts.next_num) if posts.has_next else None
-    prev_url = url_for('MAIN_USER', username=user.username,
-                       page=posts.prev_num) if posts.has_prev else None
+
+    posts = db.paginate(
+        query,
+        page=page,
+        per_page=current_app.config['POSTS_PER_PAGE'],
+        error_out=False
+    )
+
+    next_url = url_for(
+        MAIN_USER,
+        username=user.username,
+        page=posts.next_num
+    ) if posts.has_next else None
+
+    prev_url = url_for(
+        MAIN_USER,
+        username=user.username,
+        page=posts.prev_num
+    ) if posts.has_prev else None
+
     form = EmptyForm()
-    return render_template('user.html', user=user, posts=posts.items,
-                           next_url=next_url, prev_url=prev_url, form=form)
+
+    return render_template(
+        'user.html',
+        user=user,
+        posts=posts.items,
+        next_url=next_url,
+        prev_url=prev_url,
+        form=form
+    )
 
 
 @bp.route('/user/<username>/popup')
 @login_required
 def user_popup(username):
-    user = db.first_or_404(sa.select(User).where(User.username == username))
+    user = db.first_or_404(
+        sa.select(User).where(User.username == username)
+    )
     form = EmptyForm()
-    return render_template('user_popup.html', user=user, form=form)
+
+    return render_template(
+        'user_popup.html',
+        user=user,
+        form=form
+    )
 
 
 @bp.route('/edit_profile', methods=['GET', 'POST'])
 @login_required
 def edit_profile():
     form = EditProfileForm(current_user.username)
+
     if form.validate_on_submit():
         current_user.username = form.username.data
         current_user.about_me = form.about_me.data
         db.session.commit()
+
         flash(_('Your changes have been saved.'))
         return redirect(url_for('main.edit_profile'))
+
     elif request.method == 'GET':
         form.username.data = current_user.username
         form.about_me.data = current_user.about_me
-    return render_template('edit_profile.html', title=_('Edit Profile'),
-                           form=form)
+
+    return render_template(
+        'edit_profile.html',
+        title=_('Edit Profile'),
+        form=form
+    )
 
 
 @bp.route('/follow/<username>', methods=['POST'])
 @login_required
 def follow(username):
     form = EmptyForm()
+
     if form.validate_on_submit():
         user = db.session.scalar(
-            sa.select(User).where(User.username == username))
+            sa.select(User).where(User.username == username)
+        )
+
         if user is None:
             flash(_('User %(username)s not found.', username=username))
-            return redirect(url_for('MAIN_INDEX'))
+            return redirect(url_for(MAIN_INDEX))
+
         if user == current_user:
             flash(_('You cannot follow yourself!'))
-            return redirect(url_for('MAIN_USER', username=username))
+            return redirect(url_for(MAIN_USER, username=username))
+
         current_user.follow(user)
         db.session.commit()
+
         flash(_('You are following %(username)s!', username=username))
-        return redirect(url_for('MAIN_USER', username=username))
-    else:
-        return redirect(url_for('MAIN_INDEX'))
+        return redirect(url_for(MAIN_USER, username=username))
+
+    return redirect(url_for(MAIN_INDEX))
 
 
 @bp.route('/unfollow/<username>', methods=['POST'])
 @login_required
 def unfollow(username):
     form = EmptyForm()
+
     if form.validate_on_submit():
         user = db.session.scalar(
-            sa.select(User).where(User.username == username))
+            sa.select(User).where(User.username == username)
+        )
+
         if user is None:
             flash(_('User %(username)s not found.', username=username))
-            return redirect(url_for('MAIN_INDEX'))
+            return redirect(url_for(MAIN_INDEX))
+
         if user == current_user:
             flash(_('You cannot unfollow yourself!'))
-            return redirect(url_for('MAIN_USER', username=username))
+            return redirect(url_for(MAIN_USER, username=username))
+
         current_user.unfollow(user)
         db.session.commit()
+
         flash(_('You are not following %(username)s.', username=username))
-        return redirect(url_for('MAIN_USER', username=username))
-    else:
-        return redirect(url_for('MAIN_INDEX'))
+        return redirect(url_for(MAIN_USER, username=username))
+
+    return redirect(url_for(MAIN_INDEX))
 
 
 @bp.route('/translate', methods=['POST'])
 @login_required
 def translate_text():
     data = request.get_json()
-    return {'text': translate(data['text'],
-                              data['source_language'],
-                              data['dest_language'])}
+
+    return {
+        'text': translate(
+            data['text'],
+            data['source_language'],
+            data['dest_language']
+        )
+    }
 
 
 @bp.route('/search')
 @login_required
 def search():
     if not g.search_form.validate():
-        return redirect(url_for('MAIN_EXPLORE'))
+        return redirect(url_for(MAIN_EXPLORE))
+
     page = request.args.get('page', 1, type=int)
-    posts, total = Post.search(g.search_form.q.data, page,
-                               current_app.config['POSTS_PER_PAGE'])
-    next_url = url_for('main.search', q=g.search_form.q.data, page=page + 1) \
-        if total > page * current_app.config['POSTS_PER_PAGE'] else None
-    prev_url = url_for('main.search', q=g.search_form.q.data, page=page - 1) \
-        if page > 1 else None
-    return render_template('search.html', title=_('Search'), posts=posts,
-                           next_url=next_url, prev_url=prev_url)
+
+    posts, total = Post.search(
+        g.search_form.q.data,
+        page,
+        current_app.config['POSTS_PER_PAGE']
+    )
+
+    next_url = url_for(
+        'main.search',
+        q=g.search_form.q.data,
+        page=page + 1
+    ) if total > page * current_app.config['POSTS_PER_PAGE'] else None
+
+    prev_url = url_for(
+        'main.search',
+        q=g.search_form.q.data,
+        page=page - 1
+    ) if page > 1 else None
+
+    return render_template(
+        'search.html',
+        title=_('Search'),
+        posts=posts,
+        next_url=next_url,
+        prev_url=prev_url
+    )
 
 
 @bp.route('/send_message/<recipient>', methods=['GET', 'POST'])
 @login_required
 def send_message(recipient):
-    user = db.first_or_404(sa.select(User).where(User.username == recipient))
+    user = db.first_or_404(
+        sa.select(User).where(User.username == recipient)
+    )
+
     form = MessageForm()
+
     if form.validate_on_submit():
-        msg = Message(author=current_user, recipient=user,
-                      body=form.message.data)
+        msg = Message(
+            author=current_user,
+            recipient=user,
+            body=form.message.data
+        )
         db.session.add(msg)
-        user.add_notification('unread_message_count',
-                              user.unread_message_count())
+
+        user.add_notification(
+            'unread_message_count',
+            user.unread_message_count()
+        )
         db.session.commit()
+
         flash(_('Your message has been sent.'))
-        return redirect(url_for('MAIN_USER', username=recipient))
-    return render_template('send_message.html', title=_('Send Message'),
-                           form=form, recipient=recipient)
+        return redirect(url_for(MAIN_USER, username=recipient))
+
+    return render_template(
+        'send_message.html',
+        title=_('Send Message'),
+        form=form,
+        recipient=recipient
+    )
 
 
 @bp.route('/messages')
@@ -205,18 +333,36 @@ def messages():
     current_user.last_message_read_time = datetime.now(timezone.utc)
     current_user.add_notification('unread_message_count', 0)
     db.session.commit()
+
     page = request.args.get('page', 1, type=int)
+
     query = current_user.messages_received.select().order_by(
-        Message.timestamp.desc())
-    messages = db.paginate(query, page=page,
-                           per_page=current_app.config['POSTS_PER_PAGE'],
-                           error_out=False)
-    next_url = url_for('main.messages', page=messages.next_num) \
-        if messages.has_next else None
-    prev_url = url_for('main.messages', page=messages.prev_num) \
-        if messages.has_prev else None
-    return render_template('messages.html', messages=messages.items,
-                           next_url=next_url, prev_url=prev_url)
+        Message.timestamp.desc()
+    )
+
+    messages = db.paginate(
+        query,
+        page=page,
+        per_page=current_app.config['POSTS_PER_PAGE'],
+        error_out=False
+    )
+
+    next_url = url_for(
+        'main.messages',
+        page=messages.next_num
+    ) if messages.has_next else None
+
+    prev_url = url_for(
+        'main.messages',
+        page=messages.prev_num
+    ) if messages.has_prev else None
+
+    return render_template(
+        'messages.html',
+        messages=messages.items,
+        next_url=next_url,
+        prev_url=prev_url
+    )
 
 
 @bp.route('/export_posts')
@@ -225,20 +371,95 @@ def export_posts():
     if current_user.get_task_in_progress('export_posts'):
         flash(_('An export task is currently in progress'))
     else:
-        current_user.launch_task('export_posts', _('Exporting posts...'))
+        current_user.launch_task(
+            'export_posts',
+            _('Exporting posts...')
+        )
         db.session.commit()
-    return redirect(url_for('MAIN_USER', username=current_user.username))
+
+    return redirect(url_for(MAIN_USER, username=current_user.username))
 
 
 @bp.route('/notifications')
 @login_required
 def notifications():
     since = request.args.get('since', 0.0, type=float)
+
     query = current_user.notifications.select().where(
-        Notification.timestamp > since).order_by(Notification.timestamp.asc())
+        Notification.timestamp > since
+    ).order_by(Notification.timestamp.asc())
+
     notifications = db.session.scalars(query)
+
     return [{
         'name': n.name,
         'data': n.get_data(),
         'timestamp': n.timestamp
     } for n in notifications]
+
+
+# ==========================================
+# Lab 10 - Sentry Error Testing Routes
+# ==========================================
+
+@bp.route('/sentry-demo/zero-division')
+def sentry_zero_division():
+    return str(1 / 0)
+
+
+@bp.route('/sentry-demo/key-error')
+def sentry_key_error():
+    data = {}
+    return data["missing_key"]
+
+
+@bp.route('/sentry-demo/integrity-error')
+def sentry_integrity_error():
+    raise IntegrityError(
+        "Duplicate post demo",
+        None,
+        Exception("UNIQUE constraint violation (demo)")
+    )
+
+
+@bp.route('/sentry-demo/value-error')
+def sentry_value_error():
+    value = request.args.get("value", "not-a-number")
+    return str(int(value))
+
+
+@bp.route('/sentry-demo/attribute-error')
+def sentry_attribute_error():
+    user = None
+    return user.username
+
+
+# ==========================================
+# Lab 10 - Sentry Custom Events
+# ==========================================
+
+@bp.route('/sentry-demo/invalid-login')
+def sentry_invalid_login():
+    sentry_sdk.set_tag("event_category", "authentication")
+
+    sentry_sdk.capture_message(
+        "Lab 10: Invalid login attempt (demo)",
+        level="warning"
+    )
+
+    return "Custom warning event captured."
+
+
+@bp.route('/sentry-demo/suspicious-parameter')
+def sentry_suspicious_parameter():
+    value = request.args.get("value", "unexpected")
+
+    if value != "safe":
+        sentry_sdk.set_tag("event_category", "input-validation")
+
+        sentry_sdk.capture_message(
+            "Lab 10: Suspicious parameter value detected",
+            level="warning"
+        )
+
+    return "Custom event check completed."
